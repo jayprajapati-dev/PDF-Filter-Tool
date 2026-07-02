@@ -1,0 +1,8 @@
+uploads = []
+generated = []
+
+[[outputs]]
+id = "4_ULaLp5mFJTZUwn562ms"
+uri = "file://README.md"
+type = "text"
+title = "PDF Filter Tool — Full README"
