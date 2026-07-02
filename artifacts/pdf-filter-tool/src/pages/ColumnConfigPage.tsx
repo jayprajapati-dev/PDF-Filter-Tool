@@ -66,12 +66,16 @@ export default function ColumnConfigPage({
             <h2 className="text-sm font-semibold text-muted-foreground">
               Table Preview ({previewRows.length} rows detected)
             </h2>
-            <div className="mt-2 overflow-x-auto rounded-xl border border-border">
+            <div className="mt-2 overflow-x-auto rounded-xl border border-border scroll-visible">
               <table className="w-full text-left text-sm">
                 <thead className="bg-muted/50">
                   <tr>
                     {headers.map((h, i) => (
-                      <th key={i} className="whitespace-nowrap px-3 py-2 font-medium text-muted-foreground">
+                      <th
+                        key={i}
+                        className="max-w-[240px] truncate px-4 py-3 font-medium text-muted-foreground"
+                        title={h}
+                      >
                         {h}
                       </th>
                     ))}
@@ -81,7 +85,11 @@ export default function ColumnConfigPage({
                   {previewRows.slice(0, 8).map((row, ri) => (
                     <tr key={ri} className="border-t border-border">
                       {row.map((cell, ci) => (
-                        <td key={ci} className="whitespace-nowrap px-3 py-2">
+                        <td
+                          key={ci}
+                          className="max-w-[240px] truncate px-4 py-3"
+                          title={cell || undefined}
+                        >
                           {cell || "—"}
                         </td>
                       ))}
@@ -130,7 +138,7 @@ export default function ColumnConfigPage({
                     </Badge>
                   </div>
 
-                  <div className="flex shrink-0 gap-1 rounded-lg bg-muted p-1">
+                  <div className="flex shrink-0 flex-wrap gap-1 rounded-lg bg-muted p-1">
                     {ROLE_OPTIONS.map((opt) => (
                       <button
                         key={opt.value}

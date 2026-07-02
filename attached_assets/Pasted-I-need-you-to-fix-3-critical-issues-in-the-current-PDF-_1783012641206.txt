@@ -1,0 +1,93 @@
+I need you to fix 3 critical issues in the current PDF Filter Tool app:
+
+## ISSUE 1: COLUMN DATA MISALIGNMENT (Highest Priority)
+
+Problem: When extracting table data from the PDF, values are shifting into wrong columns. 
+For example, "Sr No" column shows "—" (empty) for most rows, and data that belongs in 
+"INSTITUTE NAME" is appearing in "Column_5" instead. This looks like a column-boundary 
+detection bug in the PDF parsing logic.
+
+Root cause to investigate: The current logic is likely grouping text by row (y-coordinate) 
+correctly, but failing to consistently map each text fragment to the correct column based 
+on x-coordinate position. This happens especially when:
+- A cell is empty in some rows but not others (column count per row becomes inconsistent)
+- Column widths vary slightly across pages
+- Text wraps to multiple lines within a single cell
+
+Fix required:
+1. Extract text with precise x,y coordinates (position data) for every text fragment, not 
+   just reading order.
+2. Determine column boundaries ONCE using a representative sample of rows (ideally the header 
+   row + first several data rows), by clustering x-coordinates into consistent column bins.
+3. For every subsequent row, assign each text fragment to the nearest column bin based on 
+   x-coordinate — do NOT assume every row has the same number of text fragments in the same 
+   order. If a cell is empty, explicitly insert a blank/null for that column rather than 
+   shifting all following values left.
+4. Handle multi-line cells: if two text fragments are close in y-coordinate and in the same 
+   x-range as an existing column, merge them into the same cell instead of creating a new row 
+   or column.
+5. Add a validation step after extraction: check that every row has the same number of columns 
+   as the detected header. If mismatches are found, log them and attempt re-alignment rather 
+   than silently producing shifted data.
+
+## ISSUE 2: COLUMN HEADER DETECTION IS INACCURATE
+
+Problem: Several columns are showing generic names like "Column_2", "Column_3", "Column_7" 
+instead of their actual header text, and the "unique value count" badges appear incorrect 
+as a result (likely because misaligned data from Issue 1 is being counted).
+
+Fix required:
+1. Improve header row detection: the header row may span multiple lines in the source PDF 
+   (e.g., a wrapped column title). Detect and merge multi-line headers into a single header 
+   label per column before finalizing column names.
+2. If a header truly cannot be detected for a column (blank or unrecognizable), fall back to 
+   "Column_N" as now, but also let the user rename it inline directly in the Column Configuration 
+   screen (simple text input, editable on click).
+3. Recalculate "unique value count" only AFTER Issue 1's alignment fix is applied, so counts 
+   reflect actual correct column data.
+
+## ISSUE 3: FILTER SEARCH BOX MISSING (UX Issue)
+
+Problem: Filters like "BRANCH" and "INSTITUTE NAME" have 30+ checkbox options with only a 
+scrollbar to navigate — no way to search within the filter list. This is a poor experience 
+when a column has many unique values.
+
+Fix required:
+1. Add a small search input at the top of every filter dropdown/panel that has more than 
+   8-10 options (below that threshold, search box is not needed — keep it simple).
+2. As the user types in this search box, filter the checkbox list in real-time to show only 
+   matching options (case-insensitive substring match).
+3. Keep already-selected checkboxes visible even if they don't match the current search text 
+   (so users don't lose track of active selections), OR show a small "X selected" indicator 
+   above the search box.
+4. Maintain the existing scroll behavior for the filtered list.
+
+## ISSUE 4: UI SIZE / LAYOUT ISSUES
+
+Problem: General sizing issues in the current layout — please review and fix these specific 
+things:
+1. The "Table Preview" section on the Column Configuration screen has a fixed height that's 
+   too cramped — increase visible row height slightly and ensure horizontal scroll indicator 
+   is clearly visible (not just a thin gray bar).
+2. On the final filterable table view, the left sidebar filter panel and the main table area 
+   should both be scrollable independently — the sidebar filter list (with 30+ items) should 
+   not force the entire page to scroll; only the individual filter's checkbox list should 
+   scroll internally.
+3. Ensure consistent spacing between filter sections in the sidebar (currently they look 
+   tightly packed - add breathing room, ~16-20px between each filter group).
+4. Table column widths should auto-adjust based on content, with a max-width cap and text 
+   truncation (with ellipsis + hover tooltip for full text) for very long values like full 
+   institute names.
+5. Make sure the whole layout is responsive — test at tablet width (768px) and mobile width 
+   (375px), the sidebar should collapse into a toggleable drawer/bottom-sheet on smaller screens.
+
+## TESTING INSTRUCTION
+
+After making these fixes, re-test with the same PDF (d2d-engg-rank-wise.pdf) that was 
+previously uploaded and verify:
+- Every row's data appears in the correct column (spot-check at least 10 random rows against 
+  the original PDF)
+- Column headers show meaningful names, not generic "Column_N" labels where the source PDF 
+  actually had proper headers
+- Filter search boxes work and correctly narrow down long option lists
+- Layout looks clean and properly spaced at desktop, tablet, and mobile widths
