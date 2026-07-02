@@ -5,6 +5,7 @@ import { Input } from "@/components/ui/input";
 import { Badge } from "@/components/ui/badge";
 import { cn } from "@/lib/utils";
 import type { ColumnConfig, ColumnRole } from "@/lib/filterEngine";
+import type { ColumnBoundaryDebug } from "@/lib/pdfParser";
 
 interface ColumnConfigPageProps {
   headers: string[];
@@ -14,6 +15,111 @@ interface ColumnConfigPageProps {
   onContinue: () => void;
   onBack: () => void;
   fileName: string;
+  debugBoundaries?: ColumnBoundaryDebug | null;
+}
+
+/**
+ * DEBUG ONLY — shows detected column boundaries as vertical lines overlaid
+ * on the raw header text items from the PDF, scaled to fit the strip width.
+ * Remove this component (and its usage below) once boundary detection is verified.
+ */
+function DebugBoundaryStrip({ info }: { info: ColumnBoundaryDebug }) {
+  const STRIP_WIDTH = 780;
+  const STRIP_HEIGHT = 56;
+  const PAD = 16;
+  const usableWidth = STRIP_WIDTH - PAD * 2;
+
+  const scaleX = (x: number) => PAD + (x / info.pageWidth) * usableWidth;
+
+  const ZONE_COLORS = ["#3b82f620", "#14b8a620", "#f97316201", "#8b5cf620", "#ec489920"];
+
+  const boundaries: number[] = [];
+  for (let i = 0; i < info.anchors.length - 1; i++) {
+    boundaries.push((info.anchors[i]! + info.anchors[i + 1]!) / 2);
+  }
+
+  const zones: Array<{ x1: number; x2: number; color: string }> = [];
+  const leftEdge = scaleX(0);
+  const rightEdge = scaleX(info.pageWidth);
+  const bScaled = boundaries.map(scaleX);
+
+  for (let i = 0; i <= bScaled.length; i++) {
+    zones.push({
+      x1: i === 0 ? leftEdge : bScaled[i - 1]!,
+      x2: i === bScaled.length ? rightEdge : bScaled[i]!,
+      color: ZONE_COLORS[i % ZONE_COLORS.length]!,
+    });
+  }
+
+  return (
+    <div className="mt-3 rounded-lg border border-dashed border-orange-400 bg-orange-50 dark:bg-orange-950/20 p-3">
+      <p className="mb-2 text-[10px] font-semibold uppercase tracking-wide text-orange-600 dark:text-orange-400">
+        🔍 Debug — Column Boundary Detection ({info.anchors.length} columns, pageWidth {Math.round(info.pageWidth)}pt)
+      </p>
+      <div className="overflow-x-auto">
+        <svg
+          width={STRIP_WIDTH}
+          height={STRIP_HEIGHT}
+          className="font-mono text-[9px] block"
+          style={{ fontFamily: "monospace", fontSize: 9 }}
+        >
+          {zones.map((z, i) => (
+            <rect key={i} x={z.x1} y={0} width={z.x2 - z.x1} height={STRIP_HEIGHT} fill={z.color} />
+          ))}
+
+          {info.anchors.map((anchor, i) => (
+            <line
+              key={i}
+              x1={scaleX(anchor)}
+              x2={scaleX(anchor)}
+              y1={0}
+              y2={STRIP_HEIGHT}
+              stroke="#0ea5e9"
+              strokeWidth={1.5}
+              strokeDasharray="3,2"
+            />
+          ))}
+
+          {boundaries.map((b, i) => (
+            <line
+              key={i}
+              x1={scaleX(b)}
+              x2={scaleX(b)}
+              y1={0}
+              y2={STRIP_HEIGHT}
+              stroke="#ef4444"
+              strokeWidth={1}
+              strokeOpacity={0.6}
+            />
+          ))}
+
+          {info.headerItems.map((item, i) => (
+            <text
+              key={i}
+              x={scaleX(item.x)}
+              y={32}
+              fill="#1e293b"
+              className="dark:fill-white"
+            >
+              {item.str.slice(0, 18)}
+            </text>
+          ))}
+
+          {info.anchors.map((anchor, i) => (
+            <text key={i} x={scaleX(anchor) + 2} y={12} fill="#0ea5e9" fontSize={8}>
+              {Math.round(anchor)}
+            </text>
+          ))}
+        </svg>
+      </div>
+      <p className="mt-1 text-[10px] text-orange-600 dark:text-orange-400">
+        <span className="inline-block w-3 h-0.5 bg-sky-500 mr-1 align-middle" style={{ display: 'inline-block', width: 12, height: 2, background: '#0ea5e9', marginRight: 4, verticalAlign: 'middle' }} />
+        anchor (column start) &nbsp;
+        <span className="inline-block w-3 h-0.5 bg-red-500 mr-1 align-middle" style={{ display: 'inline-block', width: 12, height: 2, background: '#ef4444', marginRight: 4, verticalAlign: 'middle' }} />
+        zone boundary (midpoint)
+      </p>
+    </div>
+  );
 }
 
 const ROLE_OPTIONS: { value: ColumnRole; label: string; icon: React.ReactNode }[] = [
@@ -30,6 +136,7 @@ export default function ColumnConfigPage({
   onContinue,
   onBack,
   fileName,
+  debugBoundaries,
 }: ColumnConfigPageProps) {
   const [editingKey, setEditingKey] = useState<string | null>(null);
 
@@ -66,6 +173,7 @@ export default function ColumnConfigPage({
             <h2 className="text-sm font-semibold text-muted-foreground">
               Table Preview ({previewRows.length} rows detected)
             </h2>
+            {debugBoundaries && <DebugBoundaryStrip info={debugBoundaries} />}
             <div className="mt-2 overflow-x-auto rounded-xl border border-border scroll-visible">
               <table className="w-full text-left text-sm">
                 <thead className="bg-muted/50">

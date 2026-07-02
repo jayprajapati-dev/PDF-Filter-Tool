@@ -1,0 +1,60 @@
+# PDF Filter Tool — Follow-up Fix: Columns Over-Merged
+
+Copy-paste this into Replit's AI chat/agent:
+
+```
+The previous fix for column alignment has overcorrected the problem. Now multiple distinct 
+columns are being merged into a single column instead of being separated.
+
+Evidence from the latest test:
+- "Sr No" and "INSTITUTE NAME" are now merged into ONE column labeled "Sr No INSTITUTE NAME"
+- "CAT", "BOARD", "TYPE", "OPENING", "CLOSING" (which should be 5 separate columns) are now 
+  merged into ONE column labeled "CAT BOARD TYPE OPENING C..."
+- The header row itself got merged this way, and all row data is being concatenated into 
+  these fewer, wider columns
+
+Root cause: The column-boundary clustering logic (grouping text by x-coordinate into column 
+bins) is now using a threshold that's TOO WIDE — it's treating text fragments that belong to 
+genuinely different columns as if they're in the same column, because their x-coordinates are 
+being considered "close enough" to merge.
+
+Fix required:
+1. Reduce the x-coordinate clustering tolerance/threshold used to group columns. The previous 
+   version was too narrow (caused misalignment/shifting), and the current version is too wide 
+   (caused merging). Find the middle ground by:
+   - First, detect column boundaries specifically from the HEADER ROW ONLY (not all rows). 
+     The header row should have clearly separated header text with visible gaps between 
+     column titles — use the actual gaps in the header row's x-coordinates to set column 
+     boundary positions.
+   - Use these header-derived boundaries as fixed reference lines for splitting ALL subsequent 
+     data rows, rather than re-clustering every row's data independently.
+2. Validate: after fix, the header row should split into the correct number of separate 
+   columns — for this specific PDF (d2d-engg-rank-wise.pdf), we expect columns like: 
+   Sr No, Institute Name, Branch, Category, Board, Type, Opening Rank, Closing Rank 
+   (or similar — the exact header labels should be read from the PDF, not assumed, but the 
+   POINT is these should NOT be merged into one column).
+3. Add a debug/verification view (temporary, can be removed later) that shows the detected 
+   column boundary x-coordinates as vertical lines overlaid on a raw text dump of the header 
+   row, so we can visually confirm the boundaries are falling in the correct gaps between 
+   headers before finalizing the parsing logic.
+4. Re-test with the same PDF and confirm:
+   - Header row shows one column per actual header (not merged, not split further than actual 
+     headers)
+   - Data rows align correctly under each header
+   - Unique value counts per column look correct for that column's actual data 
+     (e.g., "Category" column should show category codes like GEN/SC/ST/EWS, not full rows 
+     of concatenated data)
+
+Please prioritize getting the header-boundary detection exactly right first, since everything 
+else (data alignment, filters, unique counts) depends on this being correct.
+```
+
+---
+
+## Kya Samajhna Hai (Important)
+
+Ye ek **normal debugging cycle** hai jab PDF table extraction ban rahi hoti hai — tight vs loose threshold ka balance dhoondhna trial-and-error se hota hai. Chinta mat karo, ye expected hai.
+
+**Agar is fix ke baad bhi sahi na aaye**, to next step ye hoga: Replit ko bolna ki **header row ko explicitly hardcode/confirm karwao user se** — matlab jab table pehli baar detect ho, header row alag se user ko dikhao aur poochho "ye 8 columns sahi hain?" (jaise ek confirmation step), taaki agar auto-detection thoda bhi galat ho to user manually correct kar sake before poora processing chale. Ye zyada reliable approach hai messy PDFs ke liye jaha column spacing consistent nahi hota.
+
+Isko pehle try karwao, result dikhao mujhe phir dekhte hain agla step.

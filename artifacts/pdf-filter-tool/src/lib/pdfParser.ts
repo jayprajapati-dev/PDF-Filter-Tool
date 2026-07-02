@@ -3,10 +3,17 @@ import workerUrl from "pdfjs-dist/build/pdf.worker.mjs?url";
 
 pdfjsLib.GlobalWorkerOptions.workerSrc = workerUrl;
 
+export interface ColumnBoundaryDebug {
+  headerItems: Array<{ str: string; x: number }>;
+  anchors: number[];
+  pageWidth: number;
+}
+
 export interface ParsedTable {
   headers: string[];
   rows: string[][];
   pageCount: number;
+  debugBoundaries?: ColumnBoundaryDebug;
 }
 
 export type PdfParseErrorCode = "no-text" | "no-table" | "corrupt" | "password";
@@ -65,77 +72,112 @@ function groupItemsIntoLines(items: TextItem[], page: number): Line[] {
 }
 
 /**
- * Determine column boundaries using adaptive gap-based clustering across a
- * representative sample of table rows, then keep only clusters with enough
- * support (so stray text like page numbers/footers doesn't create spurious
- * columns). This is far more robust to varying column widths across pages
- * than a fixed-tolerance clustering pass.
+ * Derive column anchors directly from a header line's text items.
+ *
+ * The header row in a well-formed PDF table has one text item per column,
+ * each positioned at that column's left edge. We use these x-coordinates
+ * directly as anchors — no adaptive clustering needed, which eliminates
+ * the "too wide / too narrow threshold" problem entirely.
+ *
+ * Items within 6 px of each other are considered the same column (multi-glyph
+ * rendering of one word) and are averaged together.
  */
-function detectColumnAnchors(lines: Line[]): number[] {
-  const xs = lines.flatMap((line) => line.items.map((i) => i.x));
-  if (xs.length === 0) return [];
+function anchorsFromItems(items: TextItem[]): number[] {
+  const sorted = [...items].sort((a, b) => a.x - b.x);
+  const anchors: number[] = [];
+  const groups: number[][] = [];
 
-  const sorted = [...xs].sort((a, b) => a - b);
-  const gaps: number[] = [];
-  for (let i = 1; i < sorted.length; i++) {
-    gaps.push(sorted[i]! - sorted[i - 1]!);
-  }
-  const positiveGaps = gaps.filter((g) => g > 0.5);
-  const avgGap = positiveGaps.length
-    ? positiveGaps.reduce((a, b) => a + b, 0) / positiveGaps.length
-    : 12;
-  const gapThreshold = Math.max(avgGap * 1.4, 9);
-
-  const rawClusters: number[][] = [];
-  let current: number[] = [sorted[0]!];
-  for (let i = 1; i < sorted.length; i++) {
-    if (sorted[i]! - sorted[i - 1]! > gapThreshold) {
-      rawClusters.push(current);
-      current = [sorted[i]!];
+  for (const item of sorted) {
+    const lastGroup = groups[groups.length - 1];
+    if (!lastGroup || item.x - lastGroup[lastGroup.length - 1]! > 6) {
+      groups.push([item.x]);
     } else {
-      current.push(sorted[i]!);
+      lastGroup.push(item.x);
     }
   }
-  rawClusters.push(current);
 
-  const minSupport = Math.max(2, Math.floor(lines.length * 0.12));
-  return rawClusters
-    .filter((c) => c.length >= minSupport)
-    .map((c) => c.reduce((a, b) => a + b, 0) / c.length)
-    .sort((a, b) => a - b);
+  for (const group of groups) {
+    anchors.push(group.reduce((a, b) => a + b, 0) / group.length);
+  }
+
+  return anchors;
 }
 
-function assignToNearestAnchor(value: number, anchors: number[]): number {
-  let bestIndex = 0;
-  let bestDist = Infinity;
-  anchors.forEach((anchor, i) => {
-    const dist = Math.abs(value - anchor);
-    if (dist < bestDist) {
-      bestDist = dist;
-      bestIndex = i;
-    }
-  });
-  return bestIndex;
+/**
+ * Assign a text item at position x to a column using zone boundaries.
+ *
+ * The zone boundary between column i and i+1 is the midpoint between their
+ * anchors. This is more geometrically correct than "nearest anchor" because
+ * it correctly handles wide vs narrow columns without requiring any tuning.
+ */
+function assignToColumn(x: number, anchors: number[]): number {
+  for (let i = 0; i < anchors.length - 1; i++) {
+    const boundary = (anchors[i]! + anchors[i + 1]!) / 2;
+    if (x < boundary) return i;
+  }
+  return anchors.length - 1;
 }
 
 function buildGridRow(line: Line, anchors: number[]): GridRow {
-  const cells = new Array(anchors.length).fill("");
+  const cells = new Array<string>(anchors.length).fill("");
   for (const item of [...line.items].sort((a, b) => a.x - b.x)) {
-    const colIndex = assignToNearestAnchor(item.x, anchors);
+    const colIndex = assignToColumn(item.x, anchors);
     cells[colIndex] = cells[colIndex] ? `${cells[colIndex]} ${item.str}`.trim() : item.str.trim();
   }
   const occupied = cells.filter((c: string) => c.trim().length > 0).length;
   return { page: line.page, y: line.y, cells, occupied };
 }
 
-function looksLikeHeaderText(cells: string[]): boolean {
-  const nonEmpty = cells.filter((c) => c.trim().length > 0);
-  if (nonEmpty.length === 0) return false;
-  return nonEmpty.every((c) => c.trim().length <= 24 && !/\d{3,}/.test(c));
+function looksLikeHeaderItems(items: TextItem[]): boolean {
+  if (items.length === 0) return false;
+  return items.every((item) => {
+    const s = item.str.trim();
+    return s.length > 0 && s.length <= 30 && !/\d{4,}/.test(s);
+  });
 }
 
 function normalize(text: string): string {
   return text.trim().toLowerCase().replace(/\s+/g, " ");
+}
+
+/**
+ * Find the header line from page-1 lines.
+ *
+ * Strategy:
+ *  1. Look only at page 1 lines with ≥ 2 items.
+ *  2. Walk down from the top; the first line where every item looks like
+ *     a column label (short, no big numbers) is the header.
+ *  3. If the very next line is also header-like AND close in y (wrapped
+ *     two-line header), merge it in so we capture all column anchors.
+ *
+ * Returns the merged set of TextItems for the header.
+ */
+function findHeaderItems(page1Lines: Line[]): { items: TextItem[]; consumedLines: number } {
+  const candidateLines = page1Lines.filter((l) => l.items.length >= 2);
+
+  let headerIndex = -1;
+  for (let i = 0; i < candidateLines.length; i++) {
+    if (looksLikeHeaderItems(candidateLines[i]!.items)) {
+      headerIndex = i;
+      break;
+    }
+  }
+  if (headerIndex === -1) headerIndex = 0;
+
+  const primary = candidateLines[headerIndex]!;
+  let mergedItems = [...primary.items];
+  let consumed = 1;
+
+  const next = candidateLines[headerIndex + 1];
+  if (next) {
+    const yGap = next.y - primary.y;
+    if (yGap < 20 && looksLikeHeaderItems(next.items)) {
+      mergedItems = [...mergedItems, ...next.items];
+      consumed = 2;
+    }
+  }
+
+  return { items: mergedItems, consumedLines: consumed };
 }
 
 export async function parsePdfToTable(
@@ -163,11 +205,14 @@ export async function parsePdfToTable(
   const allLines: Line[] = [];
   let totalTextLength = 0;
   const pagesToScan = Math.min(pageCount, 60);
+  let page1Width = 612;
 
   for (let pageNum = 1; pageNum <= pagesToScan; pageNum++) {
     const page = await pdf.getPage(pageNum);
     const textContent = await page.getTextContent();
     const viewport = page.getViewport({ scale: 1 });
+
+    if (pageNum === 1) page1Width = viewport.width;
 
     const rawItems = textContent.items as unknown as Array<{
       str?: string;
@@ -211,15 +256,26 @@ export async function parsePdfToTable(
     throw new PdfParseError("no-table", "Table format detect nahi hua is PDF mein.");
   }
 
-  onProgress("detecting-tables", 60);
-  onProgress("detecting-columns", 68);
+  onProgress("detecting-columns", 60);
 
-  const anchors = detectColumnAnchors(multiItemLines);
+  // --- Derive anchors from header row only (not from all rows) ---
+  const page1Lines = allLines.filter((l) => l.page === 1);
+  const { items: headerRawItems } = findHeaderItems(page1Lines);
+  const anchors = anchorsFromItems(headerRawItems);
 
   if (anchors.length < 2) {
     throw new PdfParseError("no-table", "Table format detect nahi hua is PDF mein.");
   }
 
+  onProgress("detecting-columns", 70);
+
+  const debugBoundaries: ColumnBoundaryDebug = {
+    headerItems: headerRawItems.map((i) => ({ str: i.str, x: i.x })).sort((a, b) => a.x - b.x),
+    anchors: [...anchors],
+    pageWidth: page1Width,
+  };
+
+  // --- Build grid using fixed header-derived anchors for all pages ---
   const gridRows = multiItemLines
     .map((line) => buildGridRow(line, anchors))
     .filter((row) => row.occupied >= 2);
@@ -230,11 +286,9 @@ export async function parsePdfToTable(
 
   onProgress("detecting-columns", 76);
 
-  // --- Header detection: scan only the first few rows so we never mistake a
-  // fully-populated data row deep in the table for the header. Merge
-  // subsequent short, non-numeric lines into it (wrapped multi-line headers).
-  const headWindow = gridRows.slice(0, Math.min(5, gridRows.length));
-  let headerIndex = headWindow.findIndex((row) => row.occupied >= anchors.length * 0.5);
+  // --- Identify header row in the grid ---
+  const headWindow = gridRows.slice(0, Math.min(6, gridRows.length));
+  let headerIndex = headWindow.findIndex((row) => row.occupied >= Math.ceil(anchors.length * 0.5));
   if (headerIndex === -1) headerIndex = 0;
 
   const headerCells = [...gridRows[headerIndex]!.cells];
@@ -243,7 +297,7 @@ export async function parsePdfToTable(
   for (let i = headerIndex + 1; i < Math.min(headerIndex + 3, gridRows.length); i++) {
     const candidate = gridRows[i]!;
     const samePage = candidate.page === gridRows[headerIndex]!.page;
-    if (samePage && looksLikeHeaderText(candidate.cells)) {
+    if (samePage && candidate.cells.every((c) => !c.trim() || !/\d{4,}/.test(c))) {
       candidate.cells.forEach((cell, ci) => {
         if (cell.trim()) {
           headerCells[ci] = headerCells[ci] ? `${headerCells[ci]} ${cell}`.trim() : cell.trim();
@@ -263,9 +317,7 @@ export async function parsePdfToTable(
 
   onProgress("detecting-columns", 86);
 
-  // --- Merge wrapped multi-line cells (e.g. a long institute name that
-  // spilled onto a second line) back into the row above it, instead of
-  // letting them shift into the wrong column or create a phantom row.
+  // --- Merge wrapped multi-line cells into the row above ---
   const yGaps: number[] = [];
   for (let i = 1; i < dedupedRows.length; i++) {
     if (dedupedRows[i]!.page === dedupedRows[i - 1]!.page) {
@@ -311,10 +363,6 @@ export async function parsePdfToTable(
     lastY = row.y;
   }
 
-  // --- Validation: every row should have the same column count as the
-  // header (guaranteed by construction since all rows share `anchors.length`
-  // cells), but rows that are almost entirely empty are noise (stray footer
-  // text etc.) and should be dropped rather than shown as broken data.
   const validatedRows = finalRows.filter(
     (cells) => cells.filter((c) => c.trim().length > 0).length >= 1,
   );
@@ -337,5 +385,6 @@ export async function parsePdfToTable(
     headers,
     rows: validatedRows,
     pageCount,
+    debugBoundaries,
   };
 }

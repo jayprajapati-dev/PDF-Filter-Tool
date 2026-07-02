@@ -11,7 +11,7 @@ import ProcessingOverlay, {
 } from "@/pages/ProcessingOverlay";
 import ColumnConfigPage from "@/pages/ColumnConfigPage";
 import ResultsPage from "@/pages/ResultsPage";
-import { parsePdfToTable, type ParseStep } from "@/lib/pdfParser";
+import { parsePdfToTable, type ParseStep, type ColumnBoundaryDebug } from "@/lib/pdfParser";
 import {
   buildColumnConfigs,
   decodeFilterState,
@@ -33,6 +33,7 @@ function AppFlow() {
   const [headers, setHeaders] = useState<string[]>([]);
   const [rawRows, setRawRows] = useState<string[][]>([]);
   const [columns, setColumns] = useState<ColumnConfig[]>([]);
+  const [debugBoundaries, setDebugBoundaries] = useState<ColumnBoundaryDebug | null>(null);
 
   const [processing, setProcessing] = useState<ProcessingState | null>(null);
   const [error, setError] = useState<ProcessingErrorState | null>(null);
@@ -66,6 +67,7 @@ function AppFlow() {
       setRawRows(table.rows);
       const configs = buildColumnConfigs(table.headers, table.rows);
       setColumns(configs);
+      setDebugBoundaries(table.debugBoundaries ?? null);
       setProcessing(null);
       setStage("config");
     } catch (err: unknown) {
@@ -179,6 +181,7 @@ function AppFlow() {
         onContinue={handleContinueToResults}
         onBack={handleStartOver}
         fileName={fileName}
+        debugBoundaries={debugBoundaries}
       />
     );
   }
