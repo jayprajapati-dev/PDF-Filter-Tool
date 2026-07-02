@@ -1,0 +1,80 @@
+Build a web application called "PDF Filter Tool" with the following complete specification:
+
+## TECH STACK
+- Pure HTML + CSS + Vanilla JavaScript (no backend, no database)
+- Use pdf.js library (via CDN) for PDF text/table extraction
+- Client-side only — all processing happens in the browser
+- Responsive design (mobile + desktop)
+
+## STAGE 1: LANDING PAGE
+- Hero section with heading "Apna PDF Table ko Searchable Website Bana do"
+- Large drag-and-drop file upload zone (accepts .pdf only)
+- 3-step "How it works" visual (Upload → Choose Filters → Use)
+- Clean, minimal design: lots of whitespace, one primary color (deep blue/teal), Inter or Manrope font
+- Note below upload box: "PDF should be text-based (not scanned image)"
+
+## STAGE 2: PROCESSING STATE
+- On file drop, show a step-based progress indicator with these states:
+  1. "PDF padh rahe hain..." (reading file)
+  2. "Tables dhoondh rahe hain..." (detecting table structure)
+  3. "Columns detect kar rahe hain..." (identifying columns)
+  4. "Taiyar!" (done)
+- Handle these error cases with clear messages:
+  - No extractable text found (likely scanned PDF) → show message + suggest text-based PDF
+  - No table structure detected → offer manual column selection fallback
+  - Corrupt or password-protected file → show retry option
+  - Large file (50+ pages) → show estimated time warning before processing
+
+## STAGE 3: COLUMN DETECTION & FILTER CONFIGURATION SCREEN (CORE FEATURE)
+- Show a preview of the extracted table (first 5-10 rows)
+- For each detected column, display a control row with three options:
+  - "Filter banao" (make it a filter — dropdown or checkbox list)
+  - "Sirf dikhao" (show as column only, no filter)
+  - "Hide karo" (hide this column entirely)
+- Auto-suggest logic: if a column has ≤15 unique repeating values across rows, pre-select "Filter banao". If every value is unique (like names, IDs), pre-select "Sirf dikhao".
+- Allow user to rename column headers if they're blank or unclear (e.g., "Column_3" → custom name)
+- Show a live mini-preview panel that updates as the user changes selections, previewing what the final filter UI will look like
+
+## STAGE 4: FINAL FILTERABLE WEBSITE VIEW
+- Layout: sidebar (desktop) / bottom drawer (mobile) with all selected filters as dropdowns/checkboxes
+- Global search bar at top (searches across all visible columns)
+- Main area: data table, updates in real-time as filters change
+- Live result counter: "234 results mile"
+- Filters combine with AND logic (all active filters apply together)
+- Show active filter chips at top (e.g., "Branch: CE ✕") — clickable to remove individually
+- "Clear all filters" button
+- Column header click = sort ascending/descending
+- Empty state when 0 results match: "Koi result nahi mila, filters change karein" (not a blank screen)
+- Loading skeleton state when filters are being applied (avoid sudden blank flash)
+- Export button: download current filtered results as CSV
+- Share button: encode current filter state into the URL query params so the filtered view can be shared as a link
+
+## DESIGN SYSTEM
+- Font: Inter or Manrope (with Noto Sans fallback for Hindi/Gujarati text)
+- Color palette: one primary color (deep blue/teal), neutral grays, one accent color for active states (e.g., orange)
+- 8px spacing grid throughout
+- Smooth transitions on filter changes (fade-in results, not sudden jumps)
+- Hover states on all interactive elements
+- Icons: funnel icon for filter, X for clear/remove, download icon for export, eye/eye-slash for show/hide
+- Dark mode toggle (optional but preferred)
+- Feedback states: loading spinners on buttons, success checkmarks, inline error messages (never fail silently)
+
+## ADDITIONAL FEATURES TO INCLUDE
+- Data privacy note near upload: "Aapka PDF hamare server pe store nahi hota, sab kuch browser mein process hota hai"
+- Print-friendly CSS for the filtered table view
+- Keyboard navigation support and basic accessibility labels (aria-labels on interactive elements)
+- Mobile-first responsive breakpoints
+
+## FILE STRUCTURE
+- index.html (landing + upload)
+- style.css (all styling, using CSS variables for theme colors)
+- app.js (main logic: file handling, state management)
+- pdfParser.js (pdf.js integration + table extraction logic)
+- filterEngine.js (filter logic, AND-combination, search)
+- Keep code modular and commented in simple English so it's easy to understand and extend later
+
+## WHAT NOT TO INCLUDE (Phase 1 scope)
+- No backend server
+- No database
+- No user authentication
+- No OCR/scanned PDF support (show a graceful error instead, planned for future phase)

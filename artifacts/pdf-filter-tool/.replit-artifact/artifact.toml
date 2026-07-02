@@ -1,0 +1,31 @@
+kind = "web"
+previewPath = "/"
+title = "PDF Filter Tool"
+version = "1.0.0"
+id = "artifacts/pdf-filter-tool"
+router = "path"
+
+[[integratedSkills]]
+name = "react-vite"
+version = "1.0.0"
+
+[[services]]
+name = "web"
+paths = [ "/" ]
+localPort = 25595
+
+[services.development]
+run = "pnpm --filter @workspace/pdf-filter-tool run dev"
+
+[services.production]
+build = [ "pnpm", "--filter", "@workspace/pdf-filter-tool", "run", "build" ]
+publicDir = "artifacts/pdf-filter-tool/dist/public"
+serve = "static"
+
+[[services.production.rewrites]]
+from = "/*"
+to = "/index.html"
+
+[services.env]
+PORT = "25595"
+BASE_PATH = "/"
