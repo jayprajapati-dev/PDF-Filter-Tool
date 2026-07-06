@@ -1,3 +1,4 @@
+<<<<<<< HEAD
 # PDF Filter Tool
 
 > **Apna PDF Table ko Searchable Website Bana do** — Upload any text-based PDF containing a table, auto-detect its columns, configure filter/show/hide roles per column, and instantly get a fully searchable, filterable, sortable, shareable, and exportable data table — all inside the browser. Zero server, zero backend, zero data upload.
@@ -504,3 +505,7 @@ This project is intended for personal and educational use. No formal open-source
 <p align="center">
   Built with ❤️ using React, PDF.js, and Tailwind CSS &nbsp;•&nbsp; All processing happens in your browser
 </p>
+=======
+# PDF-Filter-Tool
+**PDF-to-Data System:** Automatically generates multiple filter options from uploaded PDFs. Includes an intelligent search and dynamic filtering system that displays only the data matching the user's requirements.
+>>>>>>> 2a715fba302255ea46ededb850ff2851decf8f73
