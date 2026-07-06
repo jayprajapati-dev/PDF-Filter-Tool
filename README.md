@@ -1,2 +1,2 @@
 # PDF-Filter-Tool
-PDF to Multiple option filter auto based on PDF generate Filter ssytem and search option to based on need data filter to show requiment based.
+**PDF-to-Data System:** Automatically generates multiple filter options from uploaded PDFs. Includes an intelligent search and dynamic filtering system that displays only the data matching the user's requirements.
